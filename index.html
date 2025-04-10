@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="description" content="Shatterpoint - A 3D cursor-based game with Nostr integration">
+    <meta name="theme-color" content="#000000">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://relay.damus.io;">
+    <title>Shatterpoint</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="icon" type="image/x-icon" href="favicon.ico">
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            cursor: default; 
+            background: #111;
+            touch-action: none;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            font-family: Arial, sans-serif;
+            color: white;
+        }
+        #game-container { 
+            position: relative; 
+            flex: 1;
+            width: 100%;
+            height: 100%;
+        }
+        #top-ui { 
+            position: absolute; 
+            top: 0;
+            left: 0;
+            width: 100%;
+            color: white; 
+            font-family: Arial, sans-serif;
+            background: rgba(51, 51, 51, 0.8);
+            padding: 10px;
+            box-sizing: border-box;
+            z-index: 10;
+        }
+        #item-info { 
+            font-size: 18px; 
+            font-weight: bold;
+            text-align: center;
+            margin-bottom: 5px;
+            text-shadow: 1px 1px 2px black;
+        }
+        #counters { 
+            display: flex; 
+            justify-content: space-around;
+            font-size: 16px;
+        }
+        #spree-message { 
+            position: absolute; 
+            top: 50%; 
+            left: 50%; 
+            transform: translate(-50%, -50%); 
+            color: yellow; 
+            font-size: 24px; 
+            font-weight: bold; 
+            text-shadow: 2px 2px 4px black; 
+            display: none;
+            pointer-events: none;
+            text-align: center;
+            line-height: 1.5;
+            z-index: 5;
+        }
+        #bottom-ui { 
+            position: absolute; 
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            display: flex; 
+            justify-content: center; 
+            gap: 10px;
+            background: rgba(51, 51, 51, 0.8);
+            padding: 10px;
+            box-sizing: border-box;
+            z-index: 10;
+        }
+        button { 
+            padding: 8px 16px; 
+            font-size: 14px; 
+            cursor: pointer; 
+            background: #333; 
+            color: white; 
+            border: 1px solid #666; 
+            border-radius: 5px;
+            pointer-events: auto;
+            white-space: nowrap;
+        }
+        .abilities {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 5px;
+            margin-top: 5px;
+        }
+        .ability-button {
+            flex: 1;
+            min-width: 120px;
+            max-width: 200px;
+        }
+        @media (min-width: 768px) {
+            #item-info { font-size: 24px; }
+            #counters { font-size: 20px; }
+            button { 
+                padding: 12px 24px;
+                font-size: 16px;
+            }
+            #spree-message { font-size: 30px; }
+        }
+        @media (orientation: landscape) and (max-width: 1024px) {
+            #top-ui { padding: 5px; }
+            #item-info { font-size: 16px; }
+            #counters { font-size: 14px; }
+            button { 
+                padding: 6px 12px;
+                font-size: 12px;
+            }
+            #spree-message { font-size: 20px; }
+        }
+        
+        /* Status Icons */
+        .status-icon {
+            display: inline-block;
+            margin-right: 4px;
+            font-size: 1.2em;
+            vertical-align: middle;
+        }
+        
+        /* Tooltips */
+        [data-tooltip] {
+            position: relative;
+            cursor: help;
+        }
+        [data-tooltip]:before {
+            content: attr(data-tooltip);
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 5px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            border-radius: 4px;
+            font-size: 12px;
+            white-space: nowrap;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.2s, visibility 0.2s;
+            z-index: 100;
+        }
+        [data-tooltip]:hover:before {
+            opacity: 1;
+            visibility: visible;
+        }
+        
+        /* Spree Message Animations */
+        @keyframes pulse {
+            0% { transform: translate(-50%, -50%) scale(1); }
+            50% { transform: translate(-50%, -50%) scale(1.1); }
+            100% { transform: translate(-50%, -50%) scale(1); }
+        }
+        @keyframes shimmer {
+            0% { text-shadow: 0 0 10px yellow; }
+            50% { text-shadow: 0 0 20px yellow, 0 0 30px orange; }
+            100% { text-shadow: 0 0 10px yellow; }
+        }
+        #spree-message {
+            animation: pulse 1s infinite, shimmer 2s infinite;
+        }
+        
+        /* Status Colors */
+        .status-inverted { color: #ff6b6b; }
+        .status-bankrupt { color: #ffd700; }
+        .status-antifragile { color: #4ecdc4; }
+        .status-legendary { color: #9b59b6; }
+        .status-protected { color: #3498db; }
+        
+        /* Icon Styles */
+        .icon {
+            width: 24px;
+            height: 24px;
+            vertical-align: middle;
+            margin-right: 5px;
+        }
+        
+        .ability-icon {
+            width: 20px;
+            height: 20px;
+            vertical-align: middle;
+            margin-right: 5px;
+        }
+        
+        .counter-icon {
+            width: 20px;
+            height: 20px;
+            vertical-align: middle;
+            margin-right: 5px;
+        }
+        
+        @media (min-width: 768px) {
+            .icon {
+                width: 32px;
+                height: 32px;
+            }
+            .ability-icon {
+                width: 24px;
+                height: 24px;
+            }
+            .counter-icon {
+                width: 24px;
+                height: 24px;
+            }
+        }
+        
+        @media (orientation: landscape) and (max-width: 1024px) {
+            .icon {
+                width: 20px;
+                height: 20px;
+            }
+            .ability-icon {
+                width: 16px;
+                height: 16px;
+            }
+            .counter-icon {
+                width: 16px;
+                height: 16px;
+            }
+        }
+
+        .action-button,
+        .button-icon,
+        #skip-button {
+            display: none;
+        }
+
+        .counters {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 100;
+        }
+        .counter {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 8px 12px;
+            border-radius: 4px;
+        }
+        .profile-picture {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            margin-left: 8px;
+            vertical-align: middle;
+        }
+        #status-icons {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            display: flex;
+            gap: 8px;
+            z-index: 100;
+        }
+        .status-icon {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 8px;
+            border-radius: 4px;
+            font-size: 20px;
+        }
+        #item-name {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.5);
+            padding: 8px 16px;
+            border-radius: 4px;
+            z-index: 100;
+        }
+        @media (max-width: 1024px) {
+            .counters {
+                top: 10px;
+                left: 10px;
+            }
+            #status-icons {
+                top: 10px;
+                right: 10px;
+            }
+            #item-name {
+                bottom: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="top-ui">
+            <div id="item-info">
+                <span id="item-name">Item Name</span>
+                <span id="status-icons"></span>
+            </div>
+            <div id="counters">
+                <div><img src="models/icons/gem.png" class="counter-icon" alt="Gems"> <span id="gems">0</span></div>
+            <div>Streak: <span id="streak">0</span></div>
+            <div>High Streak: <span id="high-streak">0</span></div>
+                <div><img src="models/icons/strength.png" class="counter-icon" alt="Strength"> <span id="strength">1</span></div>
+            <div>Rank: <span id="rank">N/A</span></div>
+            </div>
+        </div>
+        <div id="spree-message"></div>
+        <div id="bottom-ui">
+            <button id="login-nostr">Login</button>
+            <button id="share">Share</button>
+            <div class="abilities">
+                <button id="tuning-fork" class="ability-button" data-tooltip="Reveal the shatterpoint for 3 seconds">
+                    <img src="models/icons/tuning_fork.png" class="ability-icon" alt="Tuning Fork"> Tuning Fork (12)
+                </button>
+                <button id="skip" class="ability-button" data-tooltip="Skip to the next item">
+                    <img src="models/icons/skip.png" class="ability-icon" alt="Skip"> Skip (5)
+                </button>
+                <button id="sonar" class="ability-button" data-tooltip="Detect nearby shatterpoints">
+                    <img src="models/icons/sonar.png" class="ability-icon" alt="Sonar"> Sonar (15)
+                </button>
+                <button id="xray" class="ability-button" data-tooltip="See through the item">
+                    <img src="models/icons/x_ray.png" class="ability-icon" alt="X-Ray"> X-Ray (20)
+                </button>
+            </div>
+        </div>
+    </div>
+    <div id="ui-overlay">
+        <div id="counters">
+            <div class="counter">
+                <img src="models/icons/gem.png" alt="Gems" class="counter-icon">
+                <span id="gems">0</span>
+            </div>
+            <div class="counter">
+                <img src="models/icons/strength.png" alt="Strength" class="counter-icon">
+                <span id="strength">1</span>
+            </div>
+            <div class="counter">
+                <span id="streak">0</span>
+                <span id="high-streak">0</span>
+            </div>
+        </div>
+        <div id="status-icons"></div>
+        <div id="item-name"></div>
+        <div id="spree-message"></div>
+    </div>
+    <div class="counters">
+        <div class="counter">
+            <span id="rank">N/A</span>
+            <img id="profile-picture" src="" alt="Profile" class="profile-picture" style="display: none;">
+        </div>
+    </div>
+    <div id="status-icons"></div>
+    <div id="item-name"></div>
+    <script type="module">
+        import * as THREE from 'three';
+        import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+        import * as JSZip from 'jszip';
+        import CONFIG from './js/config.js';
+        import { modelLoader } from './js/game.js';
+        import { initNostr, loadAchievements, saveAchievement, shareStreak } from './js/nostr.js';
+        import { initNWC, getNWCBalance, makePayment } from './js/nwc.js';
+
+        // Game Setup
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.getElementById('game-container').appendChild(renderer.domElement);
+
+        // Show welcome message
+        const spreeMessage = document.getElementById('spree-message');
+        spreeMessage.textContent = "Find the Shatterpoint.\nYou only get one chance, make it count.";
+        spreeMessage.style.display = 'block';
+        setTimeout(() => {
+            spreeMessage.style.display = 'none';
+            spawnItem();
+        }, 3000);
+
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        let isDragging = false;
+        let previousMouse = new THREE.Vector2();
+
+        // Game State
+        let gems = 0;
+        let streak = 0;
+        let highStreak = 0;
+        let strength = 1;
+        let bossesDefeated = 0;
+        let currentItem = null;
+        let shatterpoint = null;
+        let statusSlots = [];
+        let canTap = true;
+        let nostrKey = null;
+        let relay = null;
+        let time = 0;
+
+        // Simplified Items (5 for demo)
+        const items = {
+            "Teapot": { tier: "Common", baseGems: [2, 5], shatterpointSize: 0.2 },
+            "Bottle": { tier: "Common", baseGems: [2, 5], shatterpointSize: 0.2, bonus: { chance: 0.15, gems: 3 } },
+            "Diamond Skull": { tier: "Legendary", baseGems: [10, 15], shatterpointSize: 0.05, strengthCheck: true },
+            "Boss": { tier: "Boss", baseGems: [20, 100], shatterpointSize: 0.3, scale: 2 },
+            "Piñata": { tier: "Piñata", baseGems: [15, 50], shatterpointSize: 0.2 }
+        };
+
+        // Simplified Statuses (6 for demo)
+        const statuses = {
+            "None": { gemMod: 0, effect: null },
+            "Inverted": { gemMod: 0.6, effect: "inverted" },
+            "Upsidedown": { gemMod: 0.35, effect: "upsidedown" },
+            "Antifragile": { gemMod: 1.5, effect: "antifragile" },
+            "Bankrupt": { gemMod: -1, effect: "bankrupt" },
+            "Protected": { gemMod: 0.25, effect: "protected" }
+        };
+
+        // Nostr Login
+        document.getElementById('login-nostr').addEventListener('click', async () => {
+            if (window.nostr) {
+                nostrKey = await window.nostr.getPublicKey(); // Plugin provides npub
+                relay = NostrTools.Relay.connect('wss://relay.damus.io');
+                strength = await loadAchievements();
+                updateUI();
+            } else {
+                const nsec = localStorage.getItem('nsec') || prompt("Enter nsec or leave blank to generate:");
+                if (!nsec) {
+                    nostrKey = NostrTools.generatePrivateKey();
+                    localStorage.setItem('nsec', nostrKey);
+                    alert(`Nostr Key Generated: ${nostrKey} (Save this!)`);
+                } else {
+                    nostrKey = nsec;
+                }
+                relay = NostrTools.Relay.connect('wss://relay.damus.io');
+                strength = await loadAchievements();
+                updateUI();
+            }
+        });
+
+        // Game Logic
+        async function spawnItem() {
+            if (currentItem) scene.remove(currentItem);
+            const itemNames = Object.keys(items);
+            const itemName = streak > 0 && streak % 10 === 0 ? "Boss" : itemNames[Math.floor(Math.random() * itemNames.length)];
+            const item = items[itemName];
+            const maxSlots = Math.min(5, 1 + bossesDefeated);
+            statusSlots = Array(maxSlots).fill().map(() => Math.random() < 0.7 ? Object.keys(statuses)[Math.floor(Math.random() * Object.keys(statuses).length)] : "None");
+
+            try {
+                // Load the 3D model
+                const model = await modelLoader.loadModel(itemName, item.tier);
+                if (model) {
+                    currentItem = model;
+                    scene.add(currentItem);
+
+                    // Analyze model geometry
+                    const analysis = analyzeModelGeometry(currentItem);
+                    
+                    // Create shatterpoint
+                    const shatterpointGeometry = new THREE.SphereGeometry(item.shatterpointSize * (1 + Math.min(0.5, Math.max(0, strength - 10) * 0.02)), 16, 16);
+                    const shatterpointMaterial = new THREE.MeshBasicMaterial({ color: 0xffff00 });
+                    shatterpoint = new THREE.Mesh(shatterpointGeometry, shatterpointMaterial);
+                    
+                    // Place shatterpoint based on status effects
+                    if (statusSlots.includes("Kintsugi")) {
+                        // Place along fracture line (highest curvature)
+                        if (analysis.fragilePoints.length > 0) {
+                            const fracturePoint = analysis.fragilePoints[0].position;
+                            shatterpoint.position.copy(fracturePoint);
+                        } else {
+                            shatterpoint.position.copy(analysis.centerOfMass);
+                        }
+                    } else if (statusSlots.includes("Protected")) {
+                        // Place in center of mass
+                        shatterpoint.position.copy(analysis.centerOfMass);
+                    } else {
+                        // Random placement near fragile points or center
+                        const placementOptions = [
+                            ...analysis.fragilePoints.map(p => p.position),
+                            analysis.centerOfMass
+                        ];
+                        const randomPoint = placementOptions[Math.floor(Math.random() * placementOptions.length)];
+                        shatterpoint.position.copy(randomPoint);
+                    }
+                    
+                    currentItem.add(shatterpoint);
+
+                    // Apply status effects
+                    statusSlots.forEach(statusName => {
+                        const status = statuses[statusName];
+                        if (status.effect === "inverted") {
+                            currentItem.traverse((child) => {
+                                if (child.isMesh) {
+                                    child.material.color.setRGB(
+                                        1 - child.material.color.r,
+                                        1 - child.material.color.g,
+                                        1 - child.material.color.b
+                                    );
+                                }
+                            });
+                        }
+                        if (status.effect === "upsidedown") currentItem.rotation.x = Math.PI;
+                        if (status.effect === "protected" || status.effect === "invisible") shatterpoint.visible = false;
+                        if (status.effect === "bankrupt") {
+                            currentItem.traverse((child) => {
+                                if (child.isMesh) {
+                                    child.material.opacity = 0.5;
+                                }
+                            });
+                        }
+                    });
+
+                    currentItem.itemName = itemName;
+                    currentItem.rotationSpeed = CONFIG.modelSettings.rotationSpeed[item.tier.toLowerCase()];
+                    canTap = true;
+                }
+            } catch (error) {
+                console.error("Error loading model:", error);
+                // Fallback to basic geometry if model loading fails
+                const geometry = new THREE.BoxGeometry(1, 1, 1);
+                const material = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
+            currentItem = new THREE.Mesh(geometry, material);
+            scene.add(currentItem);
+
+                // Create shatterpoint for fallback geometry
+                const shatterpointGeometry = new THREE.SphereGeometry(item.shatterpointSize, 16, 16);
+            const shatterpointMaterial = new THREE.MeshBasicMaterial({ color: 0xffff00 });
+            shatterpoint = new THREE.Mesh(shatterpointGeometry, shatterpointMaterial);
+            shatterpoint.position.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
+            currentItem.add(shatterpoint);
+
+            currentItem.itemName = itemName;
+                currentItem.rotationSpeed = 0.01;
+            canTap = true;
+            }
+
+            // Update status icons
+            const statusIconsContainer = document.getElementById('status-icons');
+            statusIconsContainer.innerHTML = statusSlots
+                .filter(status => status !== "None")
+                .map(status => {
+                    const icon = {
+                        "Inverted": "🔄",
+                        "Bankrupt": "💸",
+                        "Antifragile": "🧱",
+                        "Protected": "🛡️",
+                        "Legendary": "💎",
+                        "Kintsugi": "🏺"
+                    }[status] || "❓";
+                    return `<span class="status-icon status-${status.toLowerCase()}" data-tooltip="${status}: ${statuses[status].effect}">${icon}</span>`;
+                })
+                .join('');
+
+            // Update item name
+            document.getElementById('item-name').textContent = itemName;
+        }
+
+        function shatter(hitShatterpoint) {
+            const item = items[currentItem.itemName];
+            let earnedGems = Math.floor(Math.random() * (item.baseGems[1] - item.baseGems[0] + 1)) + item.baseGems[0];
+            let totalGemMod = statusSlots.reduce((sum, statusName) => {
+                const status = statuses[statusName];
+                return sum + (status?.gemMod || 0);
+            }, 0);
+            if (statusSlots.includes("Bankrupt")) totalGemMod = -1;
+            earnedGems = totalGemMod >= 0 ? Math.round(earnedGems * (1 + totalGemMod)) : 0;
+
+            const strengthThreshold = item.strengthCheck ? (10 + 5 * bossesDefeated * bossesDefeated) : 
+                                   statusSlots.includes("Antifragile") ? (5 + 10 * bossesDefeated * bossesDefeated) : 0;
+            const strengthPass = strength >= strengthThreshold || strength >= 250;
+
+            if (hitShatterpoint && strengthPass) {
+                gems += earnedGems;
+                streak += 1 + (items[currentItem.itemName].tier === "Legendary" && currentItem.itemName === "Legendary Potion" ? 1 : 0);
+                if (streak > highStreak) highStreak = streak;
+                if (item.tier === "Boss") bossesDefeated++;
+
+                const spreeMessage = document.getElementById('spree-message');
+                let message = "";
+                let intensity = Math.min(5, Math.floor(streak / 2));
+                
+                switch (streak) {
+                    case 2: message = "Double Pop! Nice!"; break;
+                    case 3: message = "Triple Shatter! On Fire!"; break;
+                    case 4: message = "Quadruple Shatter! Unstoppable!"; break;
+                    case 5: message = "Pentashatter! Legendary!"; break;
+                    default: 
+                        if (streak >= 6) {
+                            const intensityPhrases = [
+                                "Shatter Spree!",
+                                "Shatter Storm!",
+                                "Shatter Frenzy!",
+                                "Shatter God!",
+                                "Shatter Legend!"
+                            ];
+                            message = `${intensityPhrases[intensity - 1]} ${streak}x!`;
+                        }
+                        break;
+                }
+
+                if (message) {
+                    spreeMessage.textContent = message;
+                    spreeMessage.style.display = 'block';
+                    spreeMessage.style.animation = 'none';
+                    spreeMessage.offsetHeight; // Trigger reflow
+                    spreeMessage.style.animation = `pulse 1s infinite, shimmer ${1 + intensity * 0.5}s infinite`;
+                    setTimeout(() => spreeMessage.style.display = 'none', 2000);
+                }
+
+                // Simplified achievement for demo
+                if (streak % 10 === 0 && nostrKey) saveAchievement(`streak_${streak}`);
+            } else if (!strengthPass) {
+                streak = 0;
+                if (nostrKey && relay) shareStreak(highStreak, gems);
+            } else {
+                streak = 0;
+                if (nostrKey && relay) shareStreak(highStreak, gems);
+            }
+
+            updateUI();
+            spawnItem();
+
+            // Multi-Tap Logic
+            if (strength >= 25) setTimeout(() => tryTap(hitShatterpoint), 500); // Double Tap
+            if (strength >= 75) setTimeout(() => tryTap(hitShatterpoint), 1000); // Triple Tap
+            if (strength >= 150) tryMirrorTap(hitShatterpoint); // Mirror Tap
+            if (strength >= 250) earnedGems = Math.round(earnedGems * (1 + Math.min(0.25, (strength - 250) * 0.005))); // One Inch Tap gem boost
+        }
+
+        function tryTap(hitShatterpoint) {
+            const intersects = raycaster.intersectObject(shatterpoint);
+            if (intersects.length > 0) shatter(true);
+        }
+
+        function tryMirrorTap(hitShatterpoint) {
+            const oppositeMouse = new THREE.Vector2(-mouse.x, -mouse.y);
+            raycaster.setFromCamera(oppositeMouse, camera);
+            const intersects = raycaster.intersectObject(shatterpoint);
+            if (intersects.length > 0) shatter(true);
+        }
+
+        // UI Updates
+        function updateUI() {
+            document.getElementById('gems').textContent = gems;
+            document.getElementById('streak').textContent = streak;
+            document.getElementById('high-streak').textContent = highStreak;
+            document.getElementById('strength').textContent = strength;
+            document.getElementById('rank').textContent = "N/A";
+        }
+
+        // Abilities
+        document.getElementById('tuning-fork').addEventListener('click', () => {
+            if (gems >= CONFIG.settings.tuningForkCost) {
+                gems -= CONFIG.settings.tuningForkCost;
+                shatterpoint.visible = true;
+                setTimeout(() => { if (currentItem) shatterpoint.visible = statusSlots.includes("Protected"); }, CONFIG.settings.tuningForkDuration);
+            } else if (window.webln) {
+                window.webln.sendPayment({ amount: CONFIG.settings.tuningForkCost });
+            }
+            updateUI();
+        });
+
+        document.getElementById('skip').addEventListener('click', () => {
+            if (gems >= CONFIG.settings.skipCost) {
+                gems -= CONFIG.settings.skipCost;
+                spawnItem();
+            } else if (window.webln) {
+                window.webln.sendPayment({ amount: CONFIG.settings.skipCost });
+                spawnItem();
+            }
+            updateUI();
+        });
+
+        document.getElementById('sonar').addEventListener('click', () => {
+            if (gems >= CONFIG.settings.sonarCost) {
+                gems -= CONFIG.settings.sonarCost;
+                activateSonar();
+            } else if (window.webln) {
+                window.webln.sendPayment({ amount: CONFIG.settings.sonarCost });
+                activateSonar();
+            }
+            updateUI();
+        });
+
+        document.getElementById('xray').addEventListener('click', () => {
+            if (gems >= CONFIG.settings.xrayCost) {
+                gems -= CONFIG.settings.xrayCost;
+                game.activateXRay();
+            } else if (window.webln) {
+                window.webln.sendPayment({ amount: CONFIG.settings.xrayCost });
+                game.activateXRay();
+            }
+            updateUI();
+        });
+
+        // Sharing
+        document.getElementById('share').addEventListener('click', () => {
+            if (nostrKey && relay) shareStreak(streak, gems);
+        });
+
+        // Cursor Input Handling
+        renderer.domElement.addEventListener('mousedown', (event) => {
+            isDragging = true;
+            previousMouse.x = event.clientX;
+            previousMouse.y = event.clientY;
+        });
+
+        renderer.domElement.addEventListener('mousemove', (event) => {
+            if (isDragging) {
+                const deltaX = (event.clientX - previousMouse.x) * 0.005;
+                const deltaY = (event.clientY - previousMouse.y) * 0.005;
+                camera.rotation.y += statusSlots.includes("Inverted") && strength < 250 ? -deltaX : deltaX;
+                camera.rotation.x += statusSlots.includes("Inverted") && strength < 250 ? -deltaY : deltaY;
+                camera.rotation.x = Math.max(Math.min(camera.rotation.x, Math.PI / 2), -Math.PI / 2);
+                previousMouse.x = event.clientX;
+                previousMouse.y = event.clientY;
+            }
+        });
+
+        renderer.domElement.addEventListener('mouseup', (event) => {
+            if (isDragging && canTap) {
+                mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+                mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObject(shatterpoint);
+                const hitShatterpoint = intersects.length > 0;
+                vibrate(hitShatterpoint ? 100 : 50); // Longer vibration for hit
+                shatter(hitShatterpoint);
+                canTap = false;
+            }
+            isDragging = false;
+        });
+
+        // Animation Loop
+        camera.position.z = 5;
+        spawnItem();
+        function animate() {
+            requestAnimationFrame(animate);
+            time += 0.05;
+            if (currentItem) {
+                currentItem.rotation.y += currentItem.rotationSpeed;
+                if (statusSlots.includes("Upsidedown")) currentItem.rotation.x = Math.PI;
+            }
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // Initial UI
+        updateUI();
+
+        // Add vibration feedback for mobile
+        function vibrate(duration) {
+            if (navigator.vibrate) {
+                navigator.vibrate(duration);
+            }
+        }
+
+        // Add Sonar functionality
+        function activateSonar() {
+            if (!currentItem) return;
+            
+            // Create sonar effect
+            const sonarGeometry = new THREE.SphereGeometry(2, 32, 32);
+            const sonarMaterial = new THREE.MeshBasicMaterial({
+                color: 0x00ffff,
+                transparent: true,
+                opacity: 0.3,
+                wireframe: true
+            });
+            const sonarSphere = new THREE.Mesh(sonarGeometry, sonarMaterial);
+            currentItem.add(sonarSphere);
+            
+            // Animate sonar
+            let scale = 0.1;
+            const animateSonar = () => {
+                scale += 0.1;
+                sonarSphere.scale.set(scale, scale, scale);
+                sonarMaterial.opacity = Math.max(0, 0.3 - scale * 0.1);
+                
+                if (scale < 2) {
+                    requestAnimationFrame(animateSonar);
+                } else {
+                    currentItem.remove(sonarSphere);
+                }
+            };
+            animateSonar();
+            
+            // Highlight nearby shatterpoints
+            const distance = 0.5;
+            if (shatterpoint) {
+                const distanceToShatterpoint = shatterpoint.position.length();
+                if (distanceToShatterpoint < distance) {
+                    const highlightMaterial = new THREE.MeshBasicMaterial({
+                        color: 0xffff00,
+                        transparent: true,
+                        opacity: 0.5
+                    });
+                    const originalMaterial = shatterpoint.material;
+                    shatterpoint.material = highlightMaterial;
+                    
+                    setTimeout(() => {
+                        shatterpoint.material = originalMaterial;
+                    }, 2000);
+                }
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,112 @@
+:root {
+    --primary-color: #00ff00;
+    --secondary-color: #ffff00;
+    --background-color: #000000;
+    --text-color: #ffffff;
+    --error-color: #ff0000;
+    --success-color: #00ff00;
+}
+
+body {
+    margin: 0;
+    overflow: hidden;
+    cursor: default;
+    background-color: var(--background-color);
+    color: var(--text-color);
+    font-family: 'Arial', sans-serif;
+}
+
+#game-container {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+}
+
+#ui {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    padding: 10px;
+    background-color: rgba(0, 0, 0, 0.7);
+    border-radius: 5px;
+    z-index: 100;
+}
+
+#ui div {
+    margin: 5px 0;
+    font-size: 16px;
+}
+
+button {
+    margin: 5px;
+    padding: 8px 15px;
+    cursor: pointer;
+    background-color: var(--primary-color);
+    color: var(--background-color);
+    border: none;
+    border-radius: 4px;
+    font-weight: bold;
+    transition: all 0.2s ease;
+}
+
+button:hover {
+    background-color: var(--secondary-color);
+    transform: scale(1.05);
+}
+
+button:active {
+    transform: scale(0.95);
+}
+
+#spree-message {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: var(--secondary-color);
+    font-size: 24px;
+    font-weight: bold;
+    text-shadow: 2px 2px 4px var(--background-color);
+    display: none;
+    animation: fadeInOut 2s ease-in-out;
+}
+
+@keyframes fadeInOut {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
+    20% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+    80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
+}
+
+/* Status effects */
+.status-inverted {
+    filter: invert(100%);
+}
+
+.status-upsidedown {
+    transform: rotate(180deg);
+}
+
+.status-protected {
+    opacity: 0.5;
+}
+
+.status-bankrupt {
+    filter: grayscale(100%);
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+    #ui {
+        font-size: 14px;
+    }
+    
+    button {
+        padding: 6px 12px;
+        font-size: 14px;
+    }
+    
+    #spree-message {
+        font-size: 20px;
+    }
+} 
